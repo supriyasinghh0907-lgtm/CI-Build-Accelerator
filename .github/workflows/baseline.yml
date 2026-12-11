@@ -1,0 +1,27 @@
+name: baseline
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install Python dependencies
+        run: pip install -r services/logparse/requirements-dev.txt
+      - name: Python tests (full suite, one process)
+        working-directory: services/logparse
+        run: python -m pytest -q
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.22"
+          cache: false
+      - name: Go tests
+        working-directory: services/cachekey
+        run: go test -count=1 ./...
+      - name: Docker build (no cache)
+        run: docker build --no-cache -t logparse services/logparse
