@@ -1,0 +1,63 @@
+name: optimized
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+concurrency:
+  group: optimized-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  python-tests:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        id: py
+        with:
+          python-version: "3.12"
+      - name: Restore virtualenv
+        id: venv
+        uses: actions/cache@v4
+        with:
+          path: .venv
+          key: venv-${{ runner.os }}-py${{ steps.py.outputs.python-version }}-${{ hashFiles('services/logparse/requirements*.txt') }}
+      - name: Install Python dependencies (only on cache miss)
+        if: steps.venv.outputs.cache-hit != 'true'
+        run: |
+          python -m venv .venv
+          .venv/bin/pip install -r services/logparse/requirements-dev.txt
+      - name: Python tests (shard ${{ matrix.shard }} of 4)
+        working-directory: services/logparse
+        env:
+          SHARD: ${{ matrix.shard }}
+          TOTAL_SHARDS: 4
+        run: ../../.venv/bin/python -m pytest -q
+  go-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.22"
+          cache: true
+          cache-dependency-path: services/cachekey/go.sum
+      - name: Go tests
+        working-directory: services/cachekey
+        run: go test ./...
+  docker-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: Docker build (layer cache)
+        uses: docker/build-push-action@v6
+        with:
+          context: services/logparse
+          push: false
+          tags: logparse:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
